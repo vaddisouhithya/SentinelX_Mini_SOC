@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SentinelX | Mini SOC</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-icon">✦</span><div><b>SentinelX</b><small>MINI SOC PLATFORM</small></div></div>
+    <div class="nav-label">WORKSPACE</div>
+    <a class="nav active" href="/">▦ &nbsp; Overview</a>
+    <a class="nav" href="#alerts">⚑ &nbsp; Incident queue</a>
+    <a class="nav" href="#upload">⇧ &nbsp; Log analysis</a>
+    <div class="side-note"><span class="pulse"></span> LOCAL MONITORING MODE</div>
+    <div class="side-footer">Educational SOC simulator<br>Version 1.1.0</div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div><span class="eyebrow">SECURITY OPERATIONS / OVERVIEW</span><h1>Security dashboard</h1></div><div class="status"><span class="pulse"></span> SYSTEM ONLINE</div></header>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endif %}
+    {% endwith %}
+    <section class="welcome">
+      <div><div class="eyebrow">THREAT MONITORING</div><h2>Good day, Analyst.</h2><p>Analyze authentication logs, track incident status and record investigation notes.</p></div>
+      <div class="shield">⬡</div>
+    </section>
+    <section class="stats">
+      <article class="stat"><div class="stat-top"><span>Total incidents</span><span class="stat-icon">▤</span></div><strong>{{ total }}</strong><small>Recorded in this workspace</small></article>
+      <article class="stat"><div class="stat-top"><span>High severity</span><span class="stat-icon red">⚑</span></div><strong>{{ high }}</strong><small>Potential brute-force activity</small></article>
+      <article class="stat"><div class="stat-top"><span>Unresolved incidents</span><span class="stat-icon blue">◎</span></div><strong>{{ open_count }}</strong><small>Open or under investigation</small></article>
+    </section>
+    <section class="grid">
+      <article class="panel chart-panel">
+        <div class="panel-head"><div><h3>Incident overview</h3><p>Severity distribution from saved alerts</p></div><span class="tag">ALL TIME</span></div>
+        <div class="chart-wrap"><canvas id="incidentChart"></canvas></div>
+      </article>
+      <article class="panel upload-panel" id="upload">
+        <div class="panel-head"><div><h3>Analyze security logs</h3><p>Upload an authentication log CSV</p></div><span class="upload-icon">⇧</span></div>
+        <form action="{{ url_for('analyze') }}" method="post" enctype="multipart/form-data">
+          <label class="dropzone"><span class="file-icon">▤</span><b>Choose a log file</b><small>CSV, LOG or TXT · up to 2 MB</small><input type="file" name="logfile" accept=".csv,.log,.txt" required></label>
+          <button class="primary" type="submit">Analyze logs <span>→</span></button>
+        </form>
+        <a class="sample-link" href="{{ url_for('sample') }}">Download sample authentication logs ↗</a>
+      </article>
+    </section>
+    <section class="panel alerts" id="alerts">
+      <div class="panel-head"><div><h3>Incident investigation queue</h3><p>Search, filter, update status and save analyst notes</p></div><a class="export" href="{{ url_for('export') }}">↓ Export CSV</a></div>
+      <form class="filters" method="get" action="/">
+        <input type="text" name="ip" value="{{ search }}" placeholder="Search source IP address">
+        <select name="severity"><option value="">All severities</option><option value="HIGH" {% if selected_severity == 'HIGH' %}selected{% endif %}>High</option><option value="MEDIUM" {% if selected_severity == 'MEDIUM' %}selected{% endif %}>Medium</option><option value="LOW" {% if selected_severity == 'LOW' %}selected{% endif %}>Low</option></select>
+        <select name="status"><option value="">All statuses</option>{% for state in statuses %}<option value="{{ state }}" {% if selected_status == state %}selected{% endif %}>{{ state }}</option>{% endfor %}</select>
+        <button class="filter-button" type="submit">Apply filters</button><a class="reset-link" href="/">Reset</a>
+      </form>
+      {% if incidents %}
+      <div class="incident-list">
+      {% for item in incidents %}
+        <article class="incident-card">
+          <div class="incident-summary">
+            <div><span class="severity high">{{ item.severity }}</span><span class="state state-{{ item.status|lower }}">{{ item.status }}</span></div>
+            <div class="incident-ip">{{ item.source_ip }}</div>
+            <b>{{ item.title }}</b><small class="details">{{ item.details }}</small>
+            <small class="muted">{{ item.event_count }} failed events · Recorded {{ item.created_at }}</small>
+          </div>
+          <form class="investigation-form" action="{{ url_for('update_incident', incident_id=item.id) }}" method="post">
+            <label>Status<select name="status">{% for state in statuses %}<option value="{{ state }}" {% if item.status == state %}selected{% endif %}>{{ state }}</option>{% endfor %}</select></label>
+            <label>Analyst investigation notes<textarea name="analyst_notes" maxlength="2000" rows="3" placeholder="Record what you checked, findings and next steps...">{{ item.analyst_notes }}</textarea></label>
+            <button class="save-button" type="submit">Save investigation</button>
+          </form>
+        </article>
+      {% endfor %}
+      </div>
+      {% else %}<div class="empty"><div>⌁</div><b>No matching incidents</b><p>Change your filters or upload a sample log file to generate a detection.</p></div>{% endif %}
+      <form action="{{ url_for('clear') }}" method="post" class="clear-form" onsubmit="return confirm('Clear all saved incident history?')"><button class="text-button" type="submit">Clear incident history</button></form>
+    </section>
+    <footer>SentinelX Mini SOC · For learning and authorized defensive security testing only.</footer>
+  </main>
+</div>
+<script>
+const highCount = {{ high }};
+const totalCount = {{ total }};
+const otherCount = Math.max(totalCount - highCount, 0);
+new Chart(document.getElementById('incidentChart'), {
+  type: 'doughnut',
+  data: { labels: ['High severity', 'Other'], datasets: [{ data: [highCount, otherCount], backgroundColor: ['#ff647c', '#26364e'], borderWidth: 0, hoverOffset: 5 }] },
+  options: { responsive: true, maintainAspectRatio: false, cutout: '74%', plugins: { legend: { position: 'bottom', labels: { color: '#a9b6c9', padding: 20, usePointStyle: true } } } }
+});
+</script>
+</body>
+</html>
